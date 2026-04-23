@@ -781,7 +781,7 @@ See [Appendix A — Quality Gate Metric Definitions](#appendix-a--quality-gate-m
 | Problem | Cause | Solution |
 |---------|-------|----------|
 | `ModuleNotFoundError: tests.common` | Running pytest from wrong directory | Run from repository root: `cd C:\Project\SAS\IDE\data_labelling` |
-| Tests all skipped | CLI data path options not provided | Add `--prh-coco-path=...` or other required options |
+| Tests all skipped | CLI data path options not provided | Add `--prh-datumaro-path=...` or other required options |
 | `ffmpeg not found` | FFmpeg not installed or not in PATH | Install FFmpeg (see Section 3.2), restart terminal |
 | `CUDA out of memory` | GPU memory insufficient for model inference | Reduce batch size or use `device=cpu` flag |
 | `ultralytics not installed` | Missing dependency | `pip install ultralytics` |
