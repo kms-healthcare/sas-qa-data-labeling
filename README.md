@@ -70,6 +70,68 @@ requirements/
 
 ---
 
+## PRH Test Scripts — Details
+
+### `test_annotation_export.py` — Annotation Export Validation (Phase 1)
+
+Validates the CVAT annotation export in Datumaro 1.0 JSON format.
+
+| Test Class | What is Tested | Expected Outcome |
+|------------|---------------|-----------------|
+| `TestDatumSchemaCompliance` | Datumaro JSON schema structure, item fields (`id`, `image`, `size`), and annotation fields (`label_id`, `type`) | All items and annotations conform to Datumaro 1.0 schema; every item has a valid image path and positive dimensions |
+| `TestPrhClassCompleteness` | Presence of all 8 PRH label classes; annotation count distribution; class balance (no class < 5%) | All 8 classes exist in the export; distribution is printed for visibility; no class falls below the 5% minimum share |
+| `TestPolygonValidity` | Polygon coordinate bounds, vertex count ≥ 3, non-zero area, and valid label_id references | Zero polygon geometry errors; all polygons have positive area; every `label_id` maps to a defined category |
+| `TestSkeletonValidity` | Keypoint counts per skeleton label (`roll-keypoints`: 4, `clamp-2-arm`: 12, `clamp-3-arm`: 16); visibility flags (0/1/2) | Each skeleton has exactly the expected number of keypoints; all visibility values are 0, 1, or 2 |
+| `TestAttributeCompleteness` | Required CVAT attributes on forklift bboxes (`clamp-type`, `occlusion-level`, etc.); `clamp-type` ↔ skeleton class consistency | Every forklift bbox carries all required attributes; `clamp-type` value matches the skeleton annotation in the same frame |
+
+### `test_frame_extraction.py` — Frame Extraction Validation (Stage 1–2)
+
+Validates FFmpeg video frame extraction quality.
+
+| Test Class | What is Tested | Expected Outcome |
+|------------|---------------|-----------------|
+| `TestFrameExtraction` | Frame count vs. video duration (1 fps), frame decodability (OpenCV), resolution consistency across frames, minimum resolution (640×480) | Frame count matches duration ±1; zero corrupt frames; all frames share the same resolution ≥ 640×480 |
+| `TestFrameExtractionRate` | Near-duplicate detection via pixel-level difference (< 1% threshold) | Near-duplicate frames ≤ 10% of total; flags idle-camera periods that waste annotation effort |
+
+### `test_prelabeling.py` — Pre-labeling Validation (Stage 4)
+
+Validates SAM2/SAM3 AI-generated pre-labels before human review in CVAT.
+
+| Test Class | What is Tested | Expected Outcome |
+|------------|---------------|-----------------|
+| `TestPrelabelingOutput` | Datumaro file existence, valid JSON structure, annotation count > 0, item coverage ≥ 50% | Pre-label file is valid JSON with at least one annotation; ≥ 50% of items have pre-labels |
+| `TestPrelabelingQuality` | PRH class presence in pre-labels, polygon coordinate validity, zero-area mask detection, oversized mask detection (> 80% of image) | At least one PRH class present; all polygons valid; zero degenerate masks; oversized masks ≤ 5% |
+
+### `test_training_pipeline.py` — Training Data Split Validation (Phase 2)
+
+Validates YOLO training data integrity before model training.
+
+| Test Class | What is Tested | Expected Outcome |
+|------------|---------------|-----------------|
+| `TestDataSplitIntegrity` | Existence of train/val/test directories, split ratio 70/15/15 (±5%), no data leakage between splits | All three split directories exist; ratios within tolerance; zero images shared across splits |
+| `TestClassCoverageAcrossSplits` | All 5 PRH training classes present in each split | Every split contains annotations for all 5 classes — no missing class in any split |
+| `TestTrainingConvergence` | Existence of training results directory and `results.csv` | Training produced output metrics for post-training analysis |
+
+### `test_model_evaluation.py` — Model Quality Gate Validation (Phase 3)
+
+Validates the trained YOLO26-seg model against safety-critical thresholds.
+
+| Test Class | What is Tested | Expected Outcome |
+|------------|---------------|-----------------|
+| `TestModelMetricsAgainstGates` | Recall ≥ 0.95, Precision ≥ 0.85, F1 ≥ 0.90, mAP@0.5 ≥ 0.75, per-class recall | All metrics meet minimum thresholds; per-class recall printed and verified individually |
+| `TestInferenceLatency` | P95 inference latency over 50 runs on 640×640 input | P95 latency ≤ 150 ms — required for real-time safety detection |
+
+### `test_e2e_pipeline.py` — End-to-End Pipeline Smoke Test
+
+Validates connectivity across all 5 pipeline stages.
+
+| Test Class | What is Tested | Expected Outcome |
+|------------|---------------|-----------------|
+| `TestE2EPipelineStages` | Video accessibility, FFmpeg frame extraction, Datumaro export loadability, model loading, inference output on sample frame | Each stage produces valid output; model detects objects and optionally produces segmentation masks |
+| `TestE2EGoldenTestSet` | Golden test set (≥ 10 expert-labeled frames) existence, annotation presence, model inference on golden set | Golden set has images + annotations; model produces detections on ≥ 70% of golden images |
+
+---
+
 ## Quick Start
 
 ### Prerequisites
@@ -89,24 +151,45 @@ pip install fiftyone>=1.13 cleanlab>=2.9 mlflow>=3.10
 
 ### Run the test suite
 
-```bash
-# Smoke tests only (no external files needed)
-pytest tests/prh/ -m smoke -v
+```powershell
+# Activate virtual environment
+.venv\Scripts\Activate.ps1
 
-# Full PRH suite against a real Datumaro 1.0 export
-pytest tests/prh/ -v \
-  --prh-datumaro-path /path/to/datumaro_export.json \
-  --prh-video-path /path/to/sample.mp4 \
-  --prh-training-data-dir /path/to/yolo_data/ \
-  --prh-training-results-dir /path/to/results/ \
-  --prh-model-path /path/to/weights.pt \
-  --prh-golden-dir /path/to/golden_set/
+# Smoke tests only (no external files needed)
+pytest .\tests\prh\ -m smoke -v
+
+# Run annotation export tests with Datumaro JSON
+pytest .\tests\prh\test_annotation_export.py --prh-datumaro-path=datumaro_json_format.json -v
+
+# Run pre-labeling tests
+pytest .\tests\prh\test_prelabeling.py --prh-datumaro-path=datumaro_json_format.json -v
+
+# Run frame extraction tests
+pytest .\tests\prh\test_frame_extraction.py --prh-video-path=path\to\sample.mp4 -v
+
+# Run training pipeline tests
+pytest .\tests\prh\test_training_pipeline.py --prh-training-data-dir=path\to\yolo_data\ -v
+
+# Run model evaluation tests
+pytest .\tests\prh\test_model_evaluation.py --prh-model-path=path\to\weights.pt -v
+
+# Run e2e pipeline tests
+pytest .\tests\prh\test_e2e_pipeline.py --prh-datumaro-path=datumaro_json_format.json --prh-video-path=path\to\sample.mp4 --prh-model-path=path\to\weights.pt -v
+
+# Full PRH suite with all options
+pytest .\tests\prh\ -v `
+  --prh-datumaro-path=datumaro_json_format.json `
+  --prh-video-path=path\to\sample.mp4 `
+  --prh-training-data-dir=path\to\yolo_data\ `
+  --prh-training-results-dir=path\to\results\ `
+  --prh-model-path=path\to\weights.pt `
+  --prh-golden-dir=path\to\golden_set\
 
 # Critical gates only (CI/CD)
-pytest tests/prh/ -m critical -v
+pytest .\tests\prh\ -m critical -v
 
 # With coverage
-pytest tests/prh/ --cov=tests --cov-report=term-missing
+pytest .\tests\prh\ --cov=tests --cov-report=term-missing
 ```
 
 ### Pytest markers
